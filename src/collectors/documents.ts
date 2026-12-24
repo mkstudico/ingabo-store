@@ -77,12 +77,12 @@ export async function storeDocumentFile(
       /*turbopackIgnore: true*/
       process.env.DOCUMENT_STORAGE_DIR?.trim() || path.join(process.cwd(), ".data", "documents"),
     );
-    const dir = path.resolve(base, sourceCode);
+    const dir = path.resolve(/*turbopackIgnore: true*/ base, sourceCode);
     if (!dir.startsWith(base + path.sep)) return null;
-    await mkdir(dir, { recursive: true });
-    const filePath = path.join(dir, `${contentHash}.${extension}`);
+    await mkdir(/*turbopackIgnore: true*/ dir, { recursive: true });
+    const filePath = path.join(/*turbopackIgnore: true*/ dir, `${contentHash}.${extension}`);
     if (!filePath.startsWith(dir + path.sep)) return null;
-    await writeFile(filePath, bytes);
+    await writeFile(/*turbopackIgnore: true*/ filePath, bytes);
     return `${sourceCode}/${contentHash}.${extension}`;
   } catch {
     // On read-only/serverless filesystems the archive path is simply omitted.
