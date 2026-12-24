@@ -1,0 +1,99 @@
+name: Daily data collection
+
+# 22:00 UTC = 00:00 Africa/Kigali (CAT, UTC+2, no daylight saving).
+on:
+  schedule:
+    - cron: "0 22 * * *"
+  workflow_dispatch:
+    inputs:
+      provider:
+        description: "Optional single provider to run (leave blank for all)"
+        required: false
+        type: choice
+        options:
+          - ""
+          - tangabid
+          - hapi
+          - faostat
+          - worldbank
+          - rura
+          - nisr
+
+permissions:
+  contents: read
+
+concurrency:
+  group: daily-data-collection
+  cancel-in-progress: false
+
+jobs:
+  collect:
+    name: Collect ${{ matrix.provider }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      max-parallel: 3
+      matrix:
+        # e-Soko is intentionally excluded until authorised access is granted.
+        provider:
+          - tangabid
+          - hapi
+          - faostat
+          - worldbank
+          - rura
+          - nisr
+    steps:
+      - name: Skip if a single provider was requested
+        id: gate
+        if: github.event_name == 'workflow_dispatch' && inputs.provider != '' && inputs.provider != matrix.provider
+        run: echo "skip=true" >> "$GITHUB_OUTPUT"
+
+      - name: Checkout
+        if: steps.gate.outputs.skip != 'true'
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        if: steps.gate.outputs.skip != 'true'
+        uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+
+      - name: Install dependencies
+        if: steps.gate.outputs.skip != 'true'
+        run: npm ci
+
+      - name: Run collector
+        if: steps.gate.outputs.skip != 'true'
+        run: npm run collect -- ${{ matrix.provider }}
+        env:
+          NODE_ENV: production
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+          DOCUMENT_STORAGE_DIR: .data/documents
+
+          # Admin / alerting (used by the shared alerting and alert-notify path)
+          ADMIN_SESSION_SECRET: ${{ secrets.ADMIN_SESSION_SECRET }}
+          ADMIN_MFA_KEY: ${{ secrets.ADMIN_MFA_KEY }}
+          ADMIN_ALERT_WEBHOOK: ${{ secrets.ADMIN_ALERT_WEBHOOK }}
+
+          # Provider credentials and endpoints (missing credentials = skipped run, not a failure)
+          TANGABID_API_KEY: ${{ secrets.TANGABID_API_KEY }}
+          HAPI_APP_IDENTIFIER: ${{ secrets.HAPI_APP_IDENTIFIER }}
+          HAPI_BASE_URL: ${{ vars.HAPI_BASE_URL }}
+          FAOSTAT_USERNAME: ${{ secrets.FAOSTAT_USERNAME }}
+          FAOSTAT_PASSWORD: ${{ secrets.FAOSTAT_PASSWORD }}
+          FAOSTAT_TOKEN: ${{ secrets.FAOSTAT_TOKEN }}
+          FAOSTAT_BASE_URL: ${{ vars.FAOSTAT_BASE_URL }}
+          WORLD_BANK_DATA_URL: ${{ vars.WORLD_BANK_DATA_URL }}
+          RURA_TARIFFS_URL: ${{ vars.RURA_TARIFFS_URL }}
+          NISR_PUBLICATIONS_URL: ${{ vars.NISR_PUBLICATIONS_URL }}
+
+      - name: Upload collected documents (RURA / NISR)
+        if: steps.gate.outputs.skip != 'true' && (matrix.provider == 'rura' || matrix.provider == 'nisr')
+        uses: actions/upload-artifact@v4
+        with:
+          name: source-documents-${{ matrix.provider }}-${{ github.run_id }}
+          path: .data/documents
+          if-no-files-found: ignore
+          retention-days: 30

@@ -1,0 +1,65 @@
+import { readFileSync, readdirSync } from "node:fs";
+import path from "node:path";
+import postgres from "postgres";
+
+function splitStatements(sqlText: string): string[] {
+  // Strip full-line comments first, then split on statement terminators.
+  const withoutComments = sqlText
+    .split(/\r?\n/)
+    .filter((line) => !/^\s*--/.test(line))
+    .join("\n");
+  return withoutComments
+    .split(/;\s*(?:\r?\n|$)/)
+    .map((s) => s.trim())
+    .filter((s) => s.length > 0);
+}
+
+async function main() {
+  const url = process.env.DATABASE_URL;
+  if (!url) {
+    console.error("DATABASE_URL is not set. Configure PostgreSQL/Supabase before running migrations.");
+    process.exit(1);
+  }
+  const sql = postgres(url, { max: 1, onnotice: () => {} });
+  try {
+    await sql`
+      CREATE TABLE IF NOT EXISTS schema_migrations (
+        filename TEXT PRIMARY KEY,
+        applied_at TIMESTAMPTZ NOT NULL DEFAULT now()
+      )
+    `;
+
+    const migrationsDir = path.join(process.cwd(), "sql");
+    const files = readdirSync(migrationsDir)
+      .filter((f) => f.endsWith(".sql") && /^\d+_init/.test(f))
+      .sort();
+
+    for (const file of files) {
+      const applied = await sql<{ filename: string }[]>`
+        SELECT filename FROM schema_migrations WHERE filename = ${file}
+      `;
+      if (applied[0]) {
+        console.log(`• ${file} already applied`);
+        continue;
+      }
+      const content = readFileSync(path.join(migrationsDir, file), "utf8");
+      const statements = splitStatements(content);
+      console.log(`→ applying ${file} (${statements.length} statements)`);
+      await sql.begin(async (tx) => {
+        for (const statement of statements) {
+          await tx.unsafe(statement);
+        }
+        await tx`INSERT INTO schema_migrations (filename) VALUES (${file})`;
+      });
+      console.log(`✔ ${file} applied`);
+    }
+    console.log("Migrations complete.");
+  } finally {
+    await sql.end({ timeout: 5 });
+  }
+}
+
+main().catch((error) => {
+  console.error("Migration failed:", error instanceof Error ? error.message : error);
+  process.exit(1);
+});
