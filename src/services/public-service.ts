@@ -1229,3 +1229,64 @@ export async function getFilterOptions(): Promise<FilterOptions> {
     categories: ["Agriculture", "Food", "Fuel", "Energy"],
   };
 }
+
+export type HomeBoardProduct = {
+  slug: string;
+  name: string;
+  category: string;
+  description: string | null;
+  defaultUnit: string;
+  price: PublicPrice | null;
+};
+
+/**
+ * One representative approved price per active catalogue product for the
+ * single-page public board. Priority: official tariff, then market
+ * observation, then international benchmark, then statistical series; ties are
+ * broken by the most recent observation date and lowest price. No averaging or
+ * unit conversion is performed.
+ */
+export async function listHomeBoard(): Promise<HomeBoardProduct[]> {
+  const sql = getSql();
+  const [products, observations] = await Promise.all([
+    sql<
+      { id: string; slug: string; name: string; category: string; description: string | null; default_unit: string }[]
+    >`
+      SELECT id, slug, name, category, description, default_unit
+      FROM products
+      WHERE active = TRUE AND category IN ('Agriculture', 'Food', 'Fuel', 'Energy')
+      ORDER BY CASE category WHEN 'Food' THEN 1 WHEN 'Fuel' THEN 2 WHEN 'Agriculture' THEN 3
+        WHEN 'Energy' THEN 4 ELSE 5 END, name
+    `,
+    sql<(ObservationRow & { board_product_id: string })[]>`
+      SELECT DISTINCT ON (po.product_id)
+        po.product_id AS board_product_id,
+        ${sql.unsafe(OBSERVATION_SELECT)}
+      ${sql.unsafe(OBSERVATION_FROM)}
+      WHERE po.review_status = 'approved' AND po.product_id IS NOT NULL
+      ORDER BY po.product_id,
+        CASE po.kind
+          WHEN 'official_tariff' THEN 1
+          WHEN 'market_observation' THEN 2
+          WHEN 'international_benchmark' THEN 3
+          ELSE 4
+        END,
+        po.observation_date DESC NULLS LAST,
+        po.price::numeric ASC,
+        po.retrieved_at DESC NULLS LAST
+    `,
+  ]);
+
+  const byProduct = new Map<string, PublicPrice>();
+  for (const row of observations) byProduct.set(row.board_product_id, mapObservation(row));
+
+  return products.map((p) => ({
+    slug: p.slug,
+    name: p.name,
+    category: p.category,
+    description: p.description,
+    defaultUnit: p.default_unit,
+    price: byProduct.get(p.id) ?? null,
+  }));
+}
+

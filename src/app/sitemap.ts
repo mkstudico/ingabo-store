@@ -11,12 +11,12 @@ function siteUrl(): string {
 
 export default function sitemap(): MetadataRoute.Sitemap {
   const base = siteUrl();
-  const now = new Date();
-  const paths = ["", "/prices", "/commodities", "/food", "/fuel", "/benchmarks", "/analytics", "/about", "/sources"];
-  return paths.map((path) => ({
-    url: `${base}${path || "/"}`,
-    lastModified: now,
-    changeFrequency: path === "" || path === "/prices" ? "daily" : "weekly",
-    priority: path === "" ? 1 : path === "/prices" ? 0.9 : 0.7,
-  }));
+  return [
+    {
+      url: `${base}/`,
+      lastModified: new Date(),
+      changeFrequency: "daily",
+      priority: 1,
+    },
+  ];
 }

@@ -5,7 +5,7 @@ import { fetchBinary, withRetry } from "./http";
 import { cleanDecimal, sha256Short } from "./util";
 
 const DEFAULT_WORKBOOK_URL =
-  "https://thedocs.worldbank.org/en/doc/5d903e848db1d1b83e0ec8f744e55570-0350012021/related/CMO-Historical-Data-Monthly.xlsx";
+  "https://thedocs.worldbank.org/en/doc/74e8be41ceb20fa0da750cda2f6b9e4e-0050012026/related/CMO-Historical-Data-Monthly.xlsx";
 const WB_PAGE = "https://www.worldbank.org/en/research/commodity-markets";
 
 type SeriesDef = {
@@ -41,6 +41,17 @@ function parseUnit(raw: string): { unit: string; currency: string } | null {
   if (/\/(kg|kilogram)\b|per (kg|kilogram)\b/.test(s)) return { unit: "kg", currency: "USD" };
   if (/troy/.test(s) || /\/lb\b/.test(s) || /\/bbl\b/.test(s) || /\/mmbtu\b/.test(s)) return null;
   return null;
+}
+
+/**
+ * Workbook cells are floating-point; keep up to 6 decimal places (the
+ * NUMERIC(20,6) storage precision) and strip binary artefacts.
+ */
+function normalizeCellPrice(cell: unknown): string | null {
+  const cleaned = cleanDecimal(cell);
+  if (!/^\d+(\.\d+)?$/.test(cleaned)) return null;
+  const fixed = Number(cleaned).toFixed(6);
+  return fixed.replace(/(\.\d*?)0+$/, "$1").replace(/\.$/, "");
 }
 
 function normalizeMonthRaw(value: unknown): string | null {
@@ -194,8 +205,8 @@ export function parseWorldBankWorkbook(bytes: Uint8Array, maxMonths = 24): Parse
         for (const { col, month } of recent) {
           const cell = row[col];
           if (cell === null || cell === undefined || cell === "") continue;
-          const value = cleanDecimal(cell);
-          if (!/^\d+(\.\d+)?$/.test(value)) continue;
+          const value = normalizeCellPrice(cell);
+          if (!value) continue;
           valuesByMonth.set(month, value);
         }
         if (valuesByMonth.size === 0) continue;
@@ -248,8 +259,8 @@ export function parseWorldBankWorkbook(bytes: Uint8Array, maxMonths = 24): Parse
         for (const { rowIndex, month } of recent) {
           const cell = (rows[rowIndex] ?? [])[c];
           if (cell === null || cell === undefined || cell === "") continue;
-          const value = cleanDecimal(cell);
-          if (!/^\d+(\.\d+)?$/.test(value)) continue;
+          const value = normalizeCellPrice(cell);
+          if (!value) continue;
           valuesByMonth.set(month, value);
         }
         if (valuesByMonth.size === 0) continue;

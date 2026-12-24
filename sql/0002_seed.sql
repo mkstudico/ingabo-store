@@ -61,12 +61,12 @@ VALUES
     'WFP / HDX HAPI',
     'Secondary food-price source. Only Rwanda (RWA) food-price records that are verified to exist are imported.',
     'https://hapi.humdata.org/api/v2',
-    'not_configured',
+    'active',
     'HAPI_APP_IDENTIFIER',
-    'HDX HAPI Terms of Use — verify Rwanda coverage and upstream licence before publication.',
-    'Source: WFP / HDX HAPI',
-    FALSE,
-    'Daily coverage check'
+    'WFP Global Food Prices — CC BY-IGO (attribution: WFP / HDX HAPI)',
+    'Source: WFP / HDX HAPI (CC BY-IGO)',
+    TRUE,
+    'Daily coverage check; monthly survey rounds'
   ),
   (
     'faostat',

@@ -35,7 +35,7 @@ async function main() {
 
     const migrationsDir = path.join(process.cwd(), "sql");
     const files = readdirSync(migrationsDir)
-      .filter((f) => f.endsWith(".sql") && /^\d+_init/.test(f))
+      .filter((f) => /^\d+_.*\.sql$/.test(f))
       .sort();
 
     for (const file of files) {

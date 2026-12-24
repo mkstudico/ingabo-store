@@ -13,6 +13,16 @@ const nextConfig: NextConfig = {
   reactStrictMode: true,
   poweredByHeader: false,
   serverExternalPackages: ["postgres", "unpdf", "xlsx"],
+  async redirects() {
+    // The public site is now a single page. Old public routes send visitors to
+    // the relevant anchor; the admin panel and /api/v1/* are untouched.
+    const anchors = ["/prices", "/commodities", "/food", "/fuel", "/benchmarks", "/analytics", "/about", "/sources"];
+    return anchors.map((source) => ({
+      source,
+      destination: source === "/about" || source === "/sources" ? "/#about" : "/#prices",
+      permanent: true,
+    }));
+  },
   async headers() {
     return [
       {

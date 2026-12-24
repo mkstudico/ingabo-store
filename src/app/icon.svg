@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" role="img" aria-label="Ingabo Store">
+  <rect width="64" height="64" rx="8" fill="#123C32"/>
+  <rect x="19" y="15" width="6" height="34" fill="#C6A15B"/>
+  <rect x="19" y="15" width="26" height="6" fill="#F7F8F5"/>
+  <rect x="19" y="43" width="26" height="6" fill="#F7F8F5"/>
+</svg>
