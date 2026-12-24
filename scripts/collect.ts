@@ -1,7 +1,10 @@
 import { runAllProviders } from "../src/services/sync-service";
 import { PROVIDER_CODES, isProviderCode } from "../src/collectors/registry";
 import { getDatabaseUrl } from "../src/lib/env";
+import { loadLocalEnv } from "./load-env";
 import type { CollectMode } from "../src/collectors/types";
+
+loadLocalEnv();
 
 type Args = { providers: string[]; mode: CollectMode; runDate?: string };
 

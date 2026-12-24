@@ -34,6 +34,8 @@ Set each variable for the environments you deploy (Production, Preview, Developm
 
 > **Scheduled collection:** the daily GitHub Actions workflow (`.github/workflows/daily-sync.yml`) runs outside Vercel. Either add the collector variables (`DATABASE_URL` and provider keys) as GitHub repository secrets, or move collection to a Vercel Cron job if you want every secret stored only in Vercel.
 
+CLI scripts (`db:setup`, `create-admin`, `collect`) automatically load `.env.local`, so after `vercel env pull .env.local` they use the same keys as the deployed app. Never commit `.env.local`; it is gitignored alongside `.vercel/`.
+
 ## Getting started
 
 1. Configure the environment variables in Vercel (or copy `.env.example` to `.env.local` for a local-only setup) and pull them with `vercel env pull .env.local` when using Vercel.

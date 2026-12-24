@@ -2,6 +2,9 @@ import { readFileSync } from "node:fs";
 import postgres from "postgres";
 import { getDatabaseUrl } from "../src/lib/env";
 import { hashPassword, validatePasswordStrength } from "../src/lib/password";
+import { loadLocalEnv } from "./load-env";
+
+loadLocalEnv();
 
 function parseArgs(argv: string[]): Record<string, string> {
   const out: Record<string, string> = {};

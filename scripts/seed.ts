@@ -2,6 +2,9 @@ import { readFileSync } from "node:fs";
 import path from "node:path";
 import postgres from "postgres";
 import { getDatabaseUrl } from "../src/lib/env";
+import { loadLocalEnv } from "./load-env";
+
+loadLocalEnv();
 
 function splitStatements(sqlText: string): string[] {
   const withoutComments = sqlText
