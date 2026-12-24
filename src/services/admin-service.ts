@@ -1,4 +1,5 @@
 import { getSql } from "@/lib/db";
+import { isSupabaseAuthConfigured } from "@/lib/env";
 import { hashPassword, validatePasswordStrength } from "@/lib/password";
 import { CHANNEL_LABELS, KIND_LABELS, REVIEW_LABELS } from "@/lib/constants";
 import type { AdminContext, AdminRole, AdminUser } from "@/lib/auth";
@@ -807,8 +808,7 @@ export async function upsertAdminUser(
     passwordHash = hashPassword(input.password);
   }
   if (!input.id && !passwordHash) {
-    const supabaseConfigured = Boolean(process.env.SUPABASE_URL && process.env.SUPABASE_ANON_KEY);
-    if (!supabaseConfigured) {
+    if (!isSupabaseAuthConfigured()) {
       return {
         ok: false,
         error: "A strong password is required for new local admin accounts (min 12 chars, upper, lower, number, symbol).",

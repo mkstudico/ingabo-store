@@ -1,5 +1,6 @@
 import { runAllProviders } from "../src/services/sync-service";
 import { PROVIDER_CODES, isProviderCode } from "../src/collectors/registry";
+import { getDatabaseUrl } from "../src/lib/env";
 import type { CollectMode } from "../src/collectors/types";
 
 type Args = { providers: string[]; mode: CollectMode; runDate?: string };
@@ -25,8 +26,8 @@ function parseArgs(argv: string[]): Args {
 }
 
 async function main() {
-  if (!process.env.DATABASE_URL) {
-    console.error("DATABASE_URL is not set. Configure environment variables before running collectors.");
+  if (!getDatabaseUrl("runtime")) {
+    console.error("No database connection configured. Set DATABASE_URL (or POSTGRES_URL) before running collectors.");
     process.exit(1);
   }
   const args = parseArgs(process.argv.slice(2));

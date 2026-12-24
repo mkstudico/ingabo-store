@@ -1,6 +1,7 @@
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import postgres from "postgres";
+import { getDatabaseUrl } from "../src/lib/env";
 
 function splitStatements(sqlText: string): string[] {
   const withoutComments = sqlText
@@ -14,9 +15,9 @@ function splitStatements(sqlText: string): string[] {
 }
 
 async function main() {
-  const url = process.env.DATABASE_URL;
+  const url = getDatabaseUrl("direct");
   if (!url) {
-    console.error("DATABASE_URL is not set.");
+    console.error("No database connection configured. Set DATABASE_URL (or connect Supabase in Vercel and run `vercel env pull .env.local`).");
     process.exit(1);
   }
   const sql = postgres(url, { max: 1, onnotice: () => {} });

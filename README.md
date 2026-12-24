@@ -12,14 +12,31 @@ Every published figure keeps its **original price, currency, unit, market/scope,
 - Plain CSS design system (forest green / charcoal / warm paper / gold accent)
 - Vitest unit tests
 
+## Environment variables (Vercel)
+
+Production and preview keys live in **Vercel → Project → Settings → Environment Variables** and are never committed to the repository. Local development pulls the same values:
+
+```bash
+vercel link                       # link this folder to the Vercel project
+vercel env pull .env.local        # download Development environment variables
+```
+
+Required variables (see `.env.example` for the full list):
+
+- `DATABASE_URL` — PostgreSQL/Supabase connection string. If you connect Supabase through the Vercel integration, `POSTGRES_URL` (runtime) and `POSTGRES_URL_NON_POOLING` (migrations) are picked up automatically instead.
+- `ADMIN_SESSION_SECRET`, `ADMIN_MFA_KEY` — independent long random secrets (`openssl rand -hex 32`). Rotating the session secret signs out all administrators; rotating the MFA key makes existing TOTP enrolments unreadable, so re-enrol after changing it.
+- `SUPABASE_URL`, `SUPABASE_ANON_KEY` — optional, used to verify Supabase-auth admin passwords. `NEXT_PUBLIC_SUPABASE_URL` / `NEXT_PUBLIC_SUPABASE_ANON_KEY` are accepted as fallbacks. Never add the service-role key.
+- `NEXT_PUBLIC_SITE_URL` — canonical origin (`https://your-domain`), used for metadata, `robots.txt` and `sitemap.xml`.
+- `ALLOWED_ORIGINS` — optional comma-separated extra origins allowed to call the public API / post admin forms (never `*`).
+- Provider credentials as available (`TANGABID_API_KEY`, `HAPI_APP_IDENTIFIER`, `FAOSTAT_*`, etc.).
+
+Set each variable for the environments you deploy (Production, Preview, Development). After changing a variable, redeploy so server functions pick up the new value.
+
+> **Scheduled collection:** the daily GitHub Actions workflow (`.github/workflows/daily-sync.yml`) runs outside Vercel. Either add the collector variables (`DATABASE_URL` and provider keys) as GitHub repository secrets, or move collection to a Vercel Cron job if you want every secret stored only in Vercel.
+
 ## Getting started
 
-1. Copy `.env.example` to `.env.local` and fill in values.
-   - `DATABASE_URL` — PostgreSQL connection string (Supabase connection pooler or direct).
-   - `ADMIN_SESSION_SECRET`, `ADMIN_MFA_KEY` — long random secrets (`openssl rand -hex 32`).
-   - `SUPABASE_URL`, `SUPABASE_ANON_KEY` — optional, only used to verify Supabase-auth admin passwords.
-   - `ALLOWED_ORIGINS` — comma-separated extra origins allowed to call the public API / post admin forms (never `*`).
-   - Provider credentials as available (`TANGABID_API_KEY`, `HAPI_APP_IDENTIFIER`, `FAOSTAT_*`, etc.).
+1. Configure the environment variables in Vercel (or copy `.env.example` to `.env.local` for a local-only setup) and pull them with `vercel env pull .env.local` when using Vercel.
 2. Install dependencies: `npm install`
 3. Create the schema and catalogue: `npm run db:setup`
 4. Create the first administrator (must satisfy the strong-password policy):

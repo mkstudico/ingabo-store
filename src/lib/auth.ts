@@ -2,6 +2,7 @@ import { createHmac, timingSafeEqual } from "node:crypto";
 import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
 import { getSql, isDatabaseConfigured } from "./db";
+import { getSupabaseAnonKey, getSupabaseUrl } from "./env";
 import { verifyPassword } from "./password";
 import { decryptMfaSecret, verifyTotp } from "./totp";
 
@@ -226,8 +227,8 @@ export async function authenticateAdmin(
     return { ok: false, reason: "Too many failed sign-in attempts. Try again in 15 minutes." };
   }
 
-  const supabaseUrl = process.env.SUPABASE_URL?.replace(/\/+$/, "");
-  const supabaseAnonKey = process.env.SUPABASE_ANON_KEY;
+  const supabaseUrl = getSupabaseUrl();
+  const supabaseAnonKey = getSupabaseAnonKey();
   let credentialsValid = false;
 
   // Supabase Auth account path.

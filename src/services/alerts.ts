@@ -1,3 +1,5 @@
+import { SECRET_ENV_KEYS } from "@/lib/env";
+
 export type AlertPayload = {
   title: string;
   message: string;
@@ -6,18 +8,6 @@ export type AlertPayload = {
   runId?: string;
   details?: Record<string, unknown>;
 };
-
-const SECRET_ENV_KEYS = [
-  "DATABASE_URL",
-  "TANGABID_API_KEY",
-  "HAPI_APP_IDENTIFIER",
-  "FAOSTAT_PASSWORD",
-  "FAOSTAT_TOKEN",
-  "ESOKO_API_KEY",
-  "ADMIN_SESSION_SECRET",
-  "ADMIN_ALERT_WEBHOOK",
-  "SUPABASE_ANON_KEY",
-];
 
 /** Removes credentials and query secrets from error messages before logging/storing. */
 export function sanitizeError(error: unknown): string {
@@ -28,7 +18,9 @@ export function sanitizeError(error: unknown): string {
       message = message.split(value).join("[redacted]");
     }
   }
-  message = message.replace(/([?&](?:app_identifier|api_key|token|key)=)[^&\s]+/gi, "$1[redacted]");
+  // Redact credentials embedded in connection strings (e.g. postgres://user:pass@host).
+  message = message.replace(/(postgres(?:ql)?:\/\/[^:\s/@]+:)[^@\s/]+@/gi, "$1[redacted]@");
+  message = message.replace(/([?&](?:password|app_identifier|api_key|token|key)=)[^&\s]+/gi, "$1[redacted]");
   message = message.replace(/Bearer\s+[A-Za-z0-9._\-]+/gi, "Bearer [redacted]");
   return message.slice(0, 2000);
 }

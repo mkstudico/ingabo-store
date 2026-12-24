@@ -1,5 +1,6 @@
 import { drizzle, type PostgresJsDatabase } from "drizzle-orm/postgres-js";
 import postgres from "postgres";
+import { getDatabaseUrl, isDatabaseUrlConfigured } from "./env";
 import * as schema from "./schema";
 
 export type Database = PostgresJsDatabase<typeof schema>;
@@ -12,7 +13,7 @@ type GlobalWithDb = typeof globalThis & {
 const g = globalThis as GlobalWithDb;
 
 export function isDatabaseConfigured(): boolean {
-  return Boolean(process.env.DATABASE_URL);
+  return isDatabaseUrlConfigured();
 }
 
 /**
@@ -20,9 +21,9 @@ export function isDatabaseConfigured(): boolean {
  * with Supabase's transaction pooler (PgBouncer) in serverless environments.
  */
 export function getSql(): postgres.Sql {
-  const url = process.env.DATABASE_URL;
+  const url = getDatabaseUrl("runtime");
   if (!url) {
-    throw new Error("DATABASE_URL is not configured");
+    throw new Error("Database connection is not configured (set DATABASE_URL or connect Supabase in Vercel).");
   }
   if (!g.__ingaboClient) {
     g.__ingaboClient = postgres(url, {

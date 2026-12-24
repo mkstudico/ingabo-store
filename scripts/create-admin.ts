@@ -1,5 +1,6 @@
 import { readFileSync } from "node:fs";
 import postgres from "postgres";
+import { getDatabaseUrl } from "../src/lib/env";
 import { hashPassword, validatePasswordStrength } from "../src/lib/password";
 
 function parseArgs(argv: string[]): Record<string, string> {
@@ -50,12 +51,13 @@ async function main() {
       process.exit(1);
     }
   }
-  if (!process.env.DATABASE_URL) {
-    console.error("DATABASE_URL is not set.");
+  const databaseUrl = getDatabaseUrl("direct");
+  if (!databaseUrl) {
+    console.error("No database connection configured. Set DATABASE_URL (or connect Supabase in Vercel and run `vercel env pull .env.local`).");
     process.exit(1);
   }
 
-  const sql = postgres(process.env.DATABASE_URL, { max: 1, onnotice: () => {} });
+  const sql = postgres(databaseUrl, { max: 1, onnotice: () => {} });
   try {
     const passwordHash = password ? hashPassword(password) : null;
     if (id) {
