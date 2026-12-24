@@ -11,8 +11,7 @@ next-env.d.ts
 
 # env / Vercel local metadata
 .env
-.env.local
-.env.*.local
+.env.*
 !.env.example
 .vercel/
 
