@@ -31,6 +31,10 @@ export function getSql(): postgres.Sql {
       idle_timeout: 20,
       connect_timeout: 10,
       prepare: false,
+      // Queue queries beyond the pool size instead of pipelining them; the
+      // default pipeline stalls when concurrent page queries exceed `max`
+      // behind Supabase's transaction pooler.
+      max_pipeline: 1,
       onnotice: () => {},
     });
   }
