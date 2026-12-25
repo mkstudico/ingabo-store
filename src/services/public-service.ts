@@ -1230,6 +1230,15 @@ export async function getFilterOptions(): Promise<FilterOptions> {
   };
 }
 
+export type HomeBoardRange = {
+  minAmount: string;
+  maxAmount: string;
+  pointCount: number;
+  marketCount: number;
+  latestDate: string | null;
+  sourceNames: string[];
+};
+
 export type HomeBoardProduct = {
   slug: string;
   name: string;
@@ -1237,18 +1246,22 @@ export type HomeBoardProduct = {
   description: string | null;
   defaultUnit: string;
   price: PublicPrice | null;
+  /** Low/high bounds of the latest observation per market (or per benchmark series). */
+  range: HomeBoardRange | null;
 };
 
 /**
  * One representative approved price per active catalogue product for the
- * single-page public board. Priority: official tariff, then market
- * observation, then international benchmark, then statistical series; ties are
- * broken by the most recent observation date and lowest price. No averaging or
- * unit conversion is performed.
+ * single-page public board, plus the low/high bounds across all markets (or
+ * benchmark series) that share its representative kind, channel, unit and
+ * currency. Priority: official tariff, then market observation, then
+ * international benchmark, then statistical series; ties are broken by the most
+ * recent observation date and lowest price. No averaging or unit conversion
+ * is performed; each market contributes only its latest observation.
  */
 export async function listHomeBoard(): Promise<HomeBoardProduct[]> {
   const sql = getSql();
-  const [products, observations] = await Promise.all([
+  const [products, observations, rangeRows] = await Promise.all([
     sql<
       { id: string; slug: string; name: string; category: string; description: string | null; default_unit: string }[]
     >`
@@ -1275,10 +1288,78 @@ export async function listHomeBoard(): Promise<HomeBoardProduct[]> {
         po.price::numeric ASC,
         po.retrieved_at DESC NULLS LAST
     `,
+    sql<
+      {
+        product_id: string;
+        min_price: string;
+        max_price: string;
+        point_count: number;
+        market_count: number;
+        latest_date: string | null;
+        source_names: string[] | null;
+      }[]
+    >`
+      WITH representative AS (
+        SELECT DISTINCT ON (po.product_id)
+          po.product_id, po.kind, po.channel, po.unit, po.currency
+        FROM price_observations po
+        WHERE po.review_status = 'approved' AND po.product_id IS NOT NULL
+        ORDER BY po.product_id,
+          CASE po.kind
+            WHEN 'official_tariff' THEN 1
+            WHEN 'market_observation' THEN 2
+            WHEN 'international_benchmark' THEN 3
+            ELSE 4
+          END,
+          po.observation_date DESC NULLS LAST,
+          po.price::numeric ASC,
+          po.retrieved_at DESC NULLS LAST
+      ),
+      points AS (
+        SELECT DISTINCT ON (po.product_id, po.market_id, po.channel)
+          po.product_id, po.market_id, po.channel, po.price, po.observation_date,
+          ds.name AS source_name
+        FROM price_observations po
+        JOIN representative r
+          ON r.product_id = po.product_id
+         AND r.kind = po.kind
+         AND r.channel = po.channel
+         AND r.unit = po.unit
+         AND r.currency = po.currency
+        JOIN data_sources ds ON ds.id = po.source_id
+        WHERE po.review_status = 'approved'
+        ORDER BY po.product_id, po.market_id, po.channel,
+          po.observation_date DESC NULLS LAST,
+          po.retrieved_at DESC NULLS LAST,
+          po.id DESC
+      )
+      SELECT product_id,
+             min(price)::text AS min_price,
+             max(price)::text AS max_price,
+             count(*)::int AS point_count,
+             count(DISTINCT market_id)::int AS market_count,
+             max(observation_date)::text AS latest_date,
+             array_agg(DISTINCT source_name ORDER BY source_name) AS source_names
+      FROM points
+      GROUP BY product_id
+    `,
   ]);
 
   const byProduct = new Map<string, PublicPrice>();
   for (const row of observations) byProduct.set(row.board_product_id, mapObservation(row));
+
+  const ranges = new Map<string, HomeBoardRange>();
+  for (const row of rangeRows) {
+    if (!row.product_id || !row.min_price || !row.max_price) continue;
+    ranges.set(row.product_id, {
+      minAmount: row.min_price,
+      maxAmount: row.max_price,
+      pointCount: Number(row.point_count) || 0,
+      marketCount: Number(row.market_count) || 0,
+      latestDate: row.latest_date,
+      sourceNames: Array.isArray(row.source_names) ? row.source_names.filter(Boolean) : [],
+    });
+  }
 
   return products.map((p) => ({
     slug: p.slug,
@@ -1287,6 +1368,7 @@ export async function listHomeBoard(): Promise<HomeBoardProduct[]> {
     description: p.description,
     defaultUnit: p.default_unit,
     price: byProduct.get(p.id) ?? null,
+    range: ranges.get(p.id) ?? null,
   }));
 }
 

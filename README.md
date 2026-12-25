@@ -2,7 +2,18 @@
 
 Rwanda price intelligence platform — a public informational website and a restricted, password- and MFA-protected admin panel backed by a versioned, read-only (for the public) JSON API.
 
-Every published figure keeps its **original price, currency, unit, market/scope, channel, observation date, source and freshness**. Nothing is estimated, interpolated, silently converted or presented as "today's price" when it is older.
+Every published figure keeps its **original price, currency, unit, market/scope, channel, observation date, source and freshness**. Nothing is interpolated or silently converted: prices default to RWF, other display currencies use live server-fetched exchange rates and still show the original amount, and RWF ranges are labelled estimates across markets. Older observations are never presented as "today's price".
+
+## Public site
+
+The public site is a single page (`/`) — header, hero, product search, category filters (All / Food / Agriculture / Fuel), market price list, update/source note and footer — while `/admin` keeps its own panel layout.
+
+- **Multi-search:** results filter instantly as you type (case-insensitive, multi-word), and Enter (or a suggestion click) adds the term as a removable chip so up to 8 searches combine (OR across chips, AND within a term). Search, category and sort state is mirrored in the URL (`?q=Beans,Rice&category=food&sort=name`) so views are shareable.
+- **Price estimates:** each product shows its representative approved price and, when the latest observations differ across markets/series, an estimated range such as `700 – 1,200 RWF`.
+- **Currency changer:** RWF is the default. Other currencies (USD, EUR, GBP, KES, UGX, TZS, ZAR, CNY, JPY, INR, AED, CAD, AUD, CHF) convert with live rates fetched server-side from public providers (ExchangeRate-API open endpoint, with a currency-api fallback). The browser only calls the same-origin `/api/v1/fx`; no provider keys or browser-side provider calls exist.
+- **Live FX analytics:** `/api/v1/fx` reports the RWF rate, provider timestamp, data source state (`live` / `snapshot` / `unavailable`) and percentage change versus the previous stored live snapshot (`fx_rate_snapshots`, migration `0004`). A short server cache (10 minutes) protects upstreams; the UI refreshes periodically and via "Refresh rates", falling back honestly to the last saved live snapshot or original-currency prices if rates cannot be fetched.
+- **SEO:** keyword-rich metadata with `metadataBase`/canonical URL, Open Graph + Twitter cards with a generated 1200×630 image, JSON-LD graph (WebSite with SearchAction, Organization, WebPage, Dataset with API distributions, ItemList of product price ranges), dynamic `sitemap.xml`, `robots.txt` with AI-crawler rules, `manifest.webmanifest`, SVG icon and a branded 404 page.
+- Old public routes (`/prices`, `/commodities`, `/food`, `/fuel`, `/benchmarks`, `/analytics`, `/about`, `/sources`) issue permanent 308 redirects to the relevant anchor on `/`.
 
 ## Stack
 
@@ -67,9 +78,9 @@ npm run collect -- --all          # all providers (e-Soko skips until authorised
 
 Read-only JSON over `/api/v1` (GET/HEAD/OPTIONS only, bodies rejected, rate limited, 5-minute public cache):
 
-`prices`, `prices/latest`, `prices/:id`, `products`, `categories`, `markets`, `fuel`, `benchmarks`, `sources`, `health`.
+`prices`, `prices/latest`, `prices/:id`, `products`, `categories`, `markets`, `fuel`, `benchmarks`, `sources`, `health`, `fx`.
 
-Only records with `review_status = 'approved'` are visible publicly. Amounts are decimal strings in their original currency and unit; dates are ISO. `lastUpdated` is the response time, not an observation date.
+Only records with `review_status = 'approved'` are visible publicly. Amounts are decimal strings in their original currency and unit; dates are ISO. `lastUpdated` is the response time, not an observation date. `/api/v1/fx` returns the RWF-based live exchange-rate quote (rates as decimal strings), provider metadata, staleness and the change percentage versus the previous stored live snapshot; it is read-only and uses the same guards as the other public endpoints.
 
 ## Security summary
 
@@ -94,9 +105,9 @@ Only records with `review_status = 'approved'` are visible publicly. Amounts are
 
 - `src/app` — public pages, admin panel, `/api/v1` routes
 - `src/components` — shared UI components
-- `src/services` — public queries, admin service, ingestion, sync orchestration
+- `src/services` — public queries, live FX service (`fx-service.ts`), admin service, ingestion, sync orchestration
 - `src/collectors` — provider adapters (TangaBid, HAPI, FAOSTAT, World Bank, RURA, NISR, e-Soko)
-- `src/lib` — validation, freshness, change maths, auth, security helpers, DB
+- `src/lib` — validation, freshness, change maths, FX conversion/formatting (`fx.ts`), SEO/JSON-LD (`seo.ts`), price-board search/sort, auth, security helpers, DB
 - `sql/` — hand-written migrations and seed
 - `scripts/` — migrate, seed, create-admin, collect
 - `tests/` — Vitest tests

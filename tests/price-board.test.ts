@@ -37,6 +37,12 @@ function priced(
       date,
       dateLabel: date ?? "Date not stated",
       source: "Test source",
+      lowAmount: amount,
+      highAmount: amount,
+      lowFormatted: amount,
+      highFormatted: amount,
+      pointCount: 1,
+      marketCount: 1,
     },
   };
 }

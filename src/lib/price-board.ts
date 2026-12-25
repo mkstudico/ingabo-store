@@ -8,8 +8,11 @@ export type BoardFilter = "all" | BoardGroup;
 export type BoardSort = "recent" | "name" | "lowest" | "highest";
 
 export type BoardPrice = {
+  /** Representative amount in the observation's source currency (decimal string). */
   amount: string;
+  /** Representative amount formatted in source currency. */
   amountFormatted: string;
+  /** Currency of the underlying observations. */
   currency: string;
   unit: string;
   channelLabel: string;
@@ -17,6 +20,13 @@ export type BoardPrice = {
   date: string | null;
   dateLabel: string;
   source: string;
+  /** Lowest and highest latest observation across markets/series for this product. */
+  lowAmount: string;
+  highAmount: string;
+  lowFormatted: string;
+  highFormatted: string;
+  pointCount: number;
+  marketCount: number;
 };
 
 export type BoardItem = {
@@ -46,6 +56,8 @@ export const GROUP_LABELS: Record<BoardGroup, string> = {
   fuel: "Fuel",
 };
 
+export const MAX_SEARCH_QUERIES = 8;
+
 /** Maps the catalogue category to one of the three public filter groups. */
 export function boardGroup(category: string): BoardGroup | null {
   const value = category.trim().toLowerCase();
@@ -65,18 +77,101 @@ export function normalizeSearchText(value: string): string {
     .trim();
 }
 
+function searchHaystack(item: BoardItem): string {
+  return normalizeSearchText(`${item.name} ${GROUP_LABELS[item.group]}`);
+}
+
+/** Splits a shareable `?q=beans,rice` value into clean, de-duplicated search terms. */
+export function parseSearchQueries(raw: string | ReadonlyArray<string> | null | undefined): string[] {
+  if (raw === null || raw === undefined) return [];
+  const values = Array.isArray(raw) ? raw : [raw];
+  const out: string[] = [];
+  const seen = new Set<string>();
+  for (const value of values) {
+    if (typeof value !== "string") continue;
+    for (const part of value.split(",")) {
+      const clean = part.replace(/\s+/g, " ").trim().slice(0, 60).trim();
+      if (!clean) continue;
+      const key = normalizeSearchText(clean);
+      if (!key || seen.has(key)) continue;
+      seen.add(key);
+      out.push(clean);
+      if (out.length >= MAX_SEARCH_QUERIES) return out;
+    }
+  }
+  return out;
+}
+
+/**
+ * Filters by a single search term (all whitespace-separated tokens must match)
+ * and category group.
+ */
 export function filterBoardItems(
   items: ReadonlyArray<BoardItem>,
   query: string,
   filter: BoardFilter,
 ): BoardItem[] {
-  const tokens = normalizeSearchText(query).split(" ").filter(Boolean);
+  return filterBoardItemsByQueries(items, [query], filter);
+}
+
+/**
+ * Multiple search terms are combined with OR (show products matching any
+ * active search); tokens within one term are combined with AND.
+ */
+export function filterBoardItemsByQueries(
+  items: ReadonlyArray<BoardItem>,
+  queries: ReadonlyArray<string>,
+  filter: BoardFilter,
+): BoardItem[] {
+  const groups = queries
+    .map((query) => normalizeSearchText(query).split(" ").filter(Boolean))
+    .filter((tokens) => tokens.length > 0);
   return items.filter((item) => {
     if (filter !== "all" && item.group !== filter) return false;
-    if (tokens.length === 0) return true;
-    const haystack = normalizeSearchText(item.name);
-    return tokens.every((token) => haystack.includes(token));
+    if (groups.length === 0) return true;
+    const haystack = searchHaystack(item);
+    return groups.some((tokens) => tokens.every((token) => haystack.includes(token)));
   });
+}
+
+export type BoardSuggestion = {
+  slug: string;
+  name: string;
+  group: BoardGroup;
+  groupLabel: string;
+};
+
+/** Dynamic autocomplete suggestions for the search combobox. */
+export function suggestBoardItems(
+  items: ReadonlyArray<BoardItem>,
+  draft: string,
+  exclude: ReadonlyArray<string> = [],
+  limit = 6,
+): BoardSuggestion[] {
+  const raw = normalizeSearchText(draft);
+  if (!raw) return [];
+  const tokens = raw.split(" ").filter(Boolean);
+  const excluded = new Set(exclude.map((value) => normalizeSearchText(value)));
+  const scored: Array<{ item: BoardItem; rank: number; name: string }> = [];
+  for (const item of items) {
+    const name = normalizeSearchText(item.name);
+    if (excluded.has(name)) continue;
+    const haystack = searchHaystack(item);
+    if (!tokens.every((token) => haystack.includes(token))) continue;
+    let rank = 2;
+    if (name.startsWith(raw)) rank = 0;
+    else if (name.split(" ").some((word) => word.startsWith(tokens[0]))) rank = 1;
+    scored.push({ item, rank, name });
+  }
+  return scored
+    .sort((a, b) => a.rank - b.rank || a.name.localeCompare(b.name, "en", { sensitivity: "base" }))
+    .slice(0, limit)
+    .map(({ item }) => ({
+      slug: item.slug,
+      name: item.name,
+      group: item.group,
+      groupLabel: GROUP_LABELS[item.group],
+    }));
 }
 
 const DECIMAL_RE = /^\d+(?:\.\d+)?$/;
@@ -112,17 +207,31 @@ function nameCompare(a: BoardItem, b: BoardItem): number {
   return a.name.localeCompare(b.name, "en", { sensitivity: "base" }) || a.slug.localeCompare(b.slug);
 }
 
-function pricedAmount(item: BoardItem): string | null {
-  const amount = item.price?.amount;
-  return amount && DECIMAL_RE.test(amount) ? amount : null;
+function priceBounds(item: BoardItem): { low: string; high: string; currency: string } | null {
+  const price = item.price;
+  if (!price) return null;
+  const representative = price.amount && DECIMAL_RE.test(price.amount) ? price.amount : null;
+  const low = price.lowAmount && DECIMAL_RE.test(price.lowAmount) ? price.lowAmount : representative;
+  const high = price.highAmount && DECIMAL_RE.test(price.highAmount) ? price.highAmount : representative;
+  if (low === null || high === null) return null;
+  return { low, high, currency: (price.currency || "RWF").trim().toUpperCase() };
 }
+
+export type BoardSortOptions = {
+  /** RWF per unit of each currency (RWF = 1). When provided, mixed-currency prices are compared in RWF. */
+  rwfPerUnit?: Record<string, string> | null;
+};
 
 /**
  * Returns a new array sorted by the requested key. Rows without a valid
  * approved price always sort after rows with a price so incompleteness is
  * visible but never displaces actual observations.
  */
-export function sortBoardItems(items: ReadonlyArray<BoardItem>, sort: BoardSort): BoardItem[] {
+export function sortBoardItems(
+  items: ReadonlyArray<BoardItem>,
+  sort: BoardSort,
+  options: BoardSortOptions = {},
+): BoardItem[] {
   const sorted = [...items];
   if (sort === "name") {
     sorted.sort(nameCompare);
@@ -146,13 +255,40 @@ export function sortBoardItems(items: ReadonlyArray<BoardItem>, sort: BoardSort)
     });
     return sorted;
   }
+
+  const rates = options.rwfPerUnit ?? null;
+  const compareBounds = (
+    boundsA: { low: string; high: string; currency: string },
+    boundsB: { low: string; high: string; currency: string },
+  ): number => {
+    const rawA = sort === "lowest" ? boundsA.low : boundsA.high;
+    const rawB = sort === "lowest" ? boundsB.low : boundsB.high;
+
+    if (rates) {
+      const rateA = boundsA.currency === "RWF" ? 1 : Number(rates[boundsA.currency]);
+      const rateB = boundsB.currency === "RWF" ? 1 : Number(rates[boundsB.currency]);
+      const numA = Number(rawA) * rateA;
+      const numB = Number(rawB) * rateB;
+      if (Number.isFinite(numA) && Number.isFinite(numB) && rateA > 0 && rateB > 0) {
+        return numA - numB;
+      }
+    }
+    if (boundsA.currency === boundsB.currency) return compareDecimalStrings(rawA, rawB);
+    // Without a live rate for one of the currencies we cannot honestly rank
+    // them against each other: keep each currency grouped instead of comparing
+    // raw magnitudes across currencies.
+    const byCurrency = boundsA.currency.localeCompare(boundsB.currency);
+    return byCurrency !== 0 ? byCurrency : compareDecimalStrings(rawA, rawB);
+  };
+
   sorted.sort((a, b) => {
-    const amtA = pricedAmount(a);
-    const amtB = pricedAmount(b);
-    if (amtA === null && amtB === null) return nameCompare(a, b);
-    if (amtA === null) return 1;
-    if (amtB === null) return -1;
-    const cmp = compareDecimalStrings(amtA, amtB);
+    const boundsA = priceBounds(a);
+    const boundsB = priceBounds(b);
+    if (boundsA === null && boundsB === null) return nameCompare(a, b);
+    if (boundsA === null) return 1;
+    if (boundsB === null) return -1;
+
+    const cmp = compareBounds(boundsA, boundsB);
     if (cmp !== 0) return sort === "lowest" ? cmp : -cmp;
     return nameCompare(a, b);
   });
