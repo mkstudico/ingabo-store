@@ -2274,8 +2274,8 @@ details.disclosure pre {
   border-radius: 12px;
   background: var(--white);
   padding: 14px 16px 16px;
-  min-height: 132px;
 }
+.ad-slot[data-ad-state="empty"] { display: none; }
 .ad-label {
   display: block;
   font-family: var(--font-ui);
@@ -2291,8 +2291,32 @@ details.disclosure pre {
   justify-content: center;
   align-items: center;
   width: 100%;
-  min-height: 92px;
   overflow: hidden;
+}
+.ad-skeleton {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 12px;
+  min-height: 96px;
+  padding: 8px 2px;
+}
+.ad-skeleton-line {
+  display: block;
+  height: 10px;
+  width: min(420px, 72%);
+  border-radius: 999px;
+  background: linear-gradient(90deg, var(--line) 0%, var(--paper) 45%, var(--line) 90%);
+  background-size: 220% 100%;
+  animation: ad-shimmer 1.5s ease-in-out infinite;
+}
+.ad-skeleton-line-short { width: min(260px, 48%); }
+@keyframes ad-shimmer {
+  0% { background-position: 110% 0; }
+  100% { background-position: -110% 0; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .ad-skeleton-line { animation: none; }
 }
 .ad-native-container { width: 100%; display: flex; justify-content: center; }
 .ad-native-container iframe { max-width: 100%; }
@@ -2699,7 +2723,7 @@ details.disclosure pre {
   .hero-stats > div:nth-child(3) { border-left: 0; }
   .hero-stats dd { font-size: 1rem; }
   .ad-slot { padding: 0 18px; margin-top: 26px; }
-  .ad-slot-inner { min-height: 120px; padding: 12px 12px 14px; }
+  .ad-slot-inner { padding: 12px 12px 14px; }
   .ci-card { padding: 18px 16px; border-radius: 12px; }
   .ci-snapshot { align-items: flex-start; }
   .ci-currency { align-items: flex-start; width: 100%; }

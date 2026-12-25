@@ -1,4 +1,5 @@
 import { randomBytes } from "node:crypto";
+import { AD_FONT_FILE_HOSTS, AD_FONT_STYLE_HOSTS, AD_NETWORK_HOSTS } from "./ads";
 
 /**
  * Shared HTTP hardening helpers used by the Next.js proxy layer. Kept purely
@@ -67,35 +68,40 @@ export function createNonce(): string {
 }
 
 /**
+ * Extra public ad hosts from ADS_CSP_HOSTS (comma or whitespace separated).
+ * These are appended to the built-in Adsterra allowlist, never replace it.
+ */
+export function parseAdCspHosts(env: string | undefined): string[] {
+  if (!env) return [];
+  const hosts: string[] = [];
+  for (const raw of env.split(/[,\s]+/)) {
+    const host = raw.trim();
+    if (!/^https:\/\/[a-z0-9*.-]+$/i.test(host)) continue;
+    if (!hosts.includes(host)) hosts.push(host);
+  }
+  return hosts;
+}
+
+/**
  * Strict CSP for HTML pages: scripts require a per-request nonce and
  * 'strict-dynamic'; inline style attributes are allowed because components use
  * React style props for layout, while network/frame/object sources are locked
  * to self. Public pages (`ads: true`) additionally allowlist only the Adsterra
- * hosts for creatives/frames; admin pages (`ads: false`) keep the strict
- * self-only policy.
+ * hosts (and the font hosts their templates use); admin pages (`ads: false`)
+ * keep the strict self-only policy.
  */
 export function buildPageCsp(nonce: string, opts: { isDev: boolean; ads?: boolean }): string {
-  const adHosts = (process.env.ADS_CSP_HOSTS ?? "")
-    .split(/\s+/)
-    .map((host) => host.trim())
-    .filter((host) => /^https:\/\/[a-z0-9*.-]+$/i.test(host));
-  const defaultAdHosts = [
-    "https://bauval.org",
-    "https://*.bauval.org",
-    "https://abscloud.org",
-    "https://*.abscloud.org",
-    "https://cloudvideosa.com",
-    "https://*.cloudvideosa.com",
-  ];
-  const allowHosts = adHosts.length > 0 ? adHosts : defaultAdHosts;
+  const allowHosts = [...new Set<string>([...AD_NETWORK_HOSTS, ...parseAdCspHosts(process.env.ADS_CSP_HOSTS)])];
   const adList = opts.ads ? ` ${allowHosts.join(" ")}` : "";
+  const adStyle = opts.ads ? ` ${AD_FONT_STYLE_HOSTS.join(" ")}` : "";
+  const adFont = opts.ads ? ` ${AD_FONT_FILE_HOSTS.join(" ")}` : "";
 
   const directives = [
     "default-src 'self'",
     `script-src 'self' 'nonce-${nonce}' 'strict-dynamic'${opts.isDev ? " 'unsafe-eval'" : ""}${adList}`,
-    "style-src 'self' 'unsafe-inline'",
+    `style-src 'self' 'unsafe-inline'${adStyle}`,
     opts.ads ? `img-src 'self' data: blob:${adList}` : "img-src 'self' data:",
-    "font-src 'self' data:",
+    `font-src 'self' data:${adFont}`,
     opts.ads ? `connect-src 'self'${adList}` : "connect-src 'self'",
     opts.ads ? `media-src 'self' blob:${adList}` : "media-src 'self'",
     opts.ads ? `frame-src 'self'${adList}` : "frame-src 'self'",

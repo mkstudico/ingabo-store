@@ -59,25 +59,57 @@ describe("security helpers", () => {
     expect(API_CSP).toContain("default-src 'none'");
   });
 
-  it("allows Adsterra hosts only on public ad-enabled pages, never admin", () => {
+  it("allows Adsterra hosts and their asset CDNs only on public ad-enabled pages", () => {
     const nonce = createNonce();
     const strict = buildPageCsp(nonce, { isDev: false });
     expect(strict).not.toContain("bauval.org");
     expect(strict).not.toContain("abscloud.org");
+    expect(strict).not.toContain("nresystems.com");
+    expect(strict).not.toContain("fonts.googleapis.com");
     expect(strict).toContain("frame-src 'self'");
     expect(strict).toContain("connect-src 'self'");
+    expect(strict).toContain("font-src 'self' data:;");
     expect(strict).toContain("object-src 'none'");
 
     const withAds = buildPageCsp(nonce, { isDev: false, ads: true });
-    const scriptSrc = withAds.split(";").map((d) => d.trim()).find((d) => d.startsWith("script-src")) ?? "";
+    const directive = (name: string) =>
+      withAds.split(";").map((d) => d.trim()).find((d) => d.startsWith(`${name} `)) ?? "";
+    const scriptSrc = directive("script-src");
     expect(scriptSrc).toContain("'strict-dynamic'");
     expect(scriptSrc).not.toContain("'unsafe-inline'");
     expect(scriptSrc).toContain("https://bauval.org");
     expect(scriptSrc).toContain("https://abscloud.org");
-    expect(withAds).toContain("frame-src 'self' https://bauval.org");
-    expect(withAds).toContain("connect-src 'self' https://bauval.org");
+    expect(directive("img-src")).toContain("https://*.nresystems.com");
+    expect(directive("img-src")).toContain("https://*.storageimagedisplay.com");
+    expect(directive("img-src")).toContain("https://*.bittenjuxtaposition.com");
+    expect(directive("connect-src")).toContain("https://araplhn.org");
+    expect(directive("connect-src")).toContain("https://*.show-sb.com");
+    expect(directive("connect-src")).toContain("https://*.bittenjuxtaposition.com");
+    expect(directive("frame-src")).toContain("https://bauval.org");
+    expect(directive("style-src")).toContain("https://fonts.googleapis.com");
+    expect(directive("font-src")).toContain("https://fonts.gstatic.com");
     expect(withAds).toContain("frame-ancestors 'none'");
     expect(withAds).toContain("object-src 'none'");
+  });
+
+  it("appends ADS_CSP_HOSTS to the built-in ad hosts instead of replacing them", () => {
+    const previous = process.env.ADS_CSP_HOSTS;
+    process.env.ADS_CSP_HOSTS = "https://cdn.example.com, https://*.ads.example.com javascript:alert(1) http://insecure.example.com";
+    try {
+      const nonce = createNonce();
+      const withAds = buildPageCsp(nonce, { isDev: false, ads: true });
+      expect(withAds).toContain("https://cdn.example.com");
+      expect(withAds).toContain("https://*.ads.example.com");
+      expect(withAds).toContain("https://bauval.org");
+      expect(withAds).not.toContain("javascript:");
+      expect(withAds).not.toContain("http://insecure.example.com");
+
+      const strict = buildPageCsp(nonce, { isDev: false });
+      expect(strict).not.toContain("cdn.example.com");
+    } finally {
+      if (previous === undefined) delete process.env.ADS_CSP_HOSTS;
+      else process.env.ADS_CSP_HOSTS = previous;
+    }
   });
 
   it("sets HSTS only in production and no-store on admin routes", () => {
