@@ -102,7 +102,7 @@ export function proxy(request: NextRequest): NextResponse {
   }
 
   const nonce = createNonce();
-  const csp = buildPageCsp(nonce, { isDev });
+  const csp = buildPageCsp(nonce, { isDev, ads: !isAdmin });
   const requestHeaders = new Headers(request.headers);
   requestHeaders.set("x-nonce", nonce);
   requestHeaders.set("Content-Security-Policy", csp);
@@ -110,6 +110,9 @@ export function proxy(request: NextRequest): NextResponse {
   const response = NextResponse.next({ request: { headers: requestHeaders } });
   applyHeaders(response, {
     ...commonSecurityHeaders({ isProduction, isAdmin }),
+    // Public pages load third-party ad frames/popunders, so they allow popups
+    // to keep their opener; admin pages stay fully isolated.
+    ...(isAdmin ? {} : { "Cross-Origin-Opener-Policy": "same-origin-allow-popups" }),
     "Content-Security-Policy": csp,
   });
   if (isAdmin) response.headers.set("X-Robots-Tag", "noindex, nofollow, noarchive");

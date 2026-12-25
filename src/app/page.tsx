@@ -2,9 +2,10 @@ import type { Metadata } from "next";
 import { headers } from "next/headers";
 import { PriceExplorer } from "@/components/PriceExplorer";
 import { SITE_NAME } from "@/lib/constants";
-import { formatAmount, formatDateOnly, formatDateTime } from "@/lib/format";
+import { formatDateOnly, formatDateTime } from "@/lib/format";
 import { loadPageData } from "@/lib/page-data";
-import { boardGroup, parseSearchQueries, type BoardItem } from "@/lib/price-board";
+import { observationDate, toBoardItem } from "@/lib/board-mapper";
+import { parseSearchQueries, type BoardItem } from "@/lib/price-board";
 import {
   OG_IMAGE_ALT,
   OG_IMAGE_HEIGHT,
@@ -18,7 +19,7 @@ import {
   siteUrl,
 } from "@/lib/seo";
 import { getFxQuote } from "@/services/fx-service";
-import { listHomeBoard, type HomeBoardProduct } from "@/services/public-service";
+import { listHomeBoard } from "@/services/public-service";
 
 export const dynamic = "force-dynamic";
 
@@ -78,69 +79,6 @@ export async function generateMetadata(): Promise<Metadata> {
   };
 }
 
-function observationDate(product: HomeBoardProduct): string | null {
-  if (!product.price) return null;
-  if (product.price.observationDate) return product.price.observationDate;
-  if (product.price.effectiveFrom) return product.price.effectiveFrom.slice(0, 10);
-  return null;
-}
-
-function locationName(product: HomeBoardProduct): string {
-  const price = product.price;
-  if (!price) return "";
-  if (price.market) {
-    const parts = [price.market.name, price.market.district].filter(
-      (part): part is string => typeof part === "string" && part.trim().length > 0,
-    );
-    return Array.from(new Set(parts)).join(", ");
-  }
-  switch (price.kind) {
-    case "official_tariff":
-      return "Rwanda · regulated tariff";
-    case "international_benchmark":
-      return "International benchmark";
-    case "statistical_series":
-      return "Rwanda · national statistics";
-    default:
-      return "Rwanda";
-  }
-}
-
-function toBoardItem(product: HomeBoardProduct): BoardItem | null {
-  const group = boardGroup(product.category);
-  if (!group) return null;
-  const price = product.price;
-  if (!price) {
-    return { slug: product.slug, name: product.name, group, price: null };
-  }
-  const date = observationDate(product);
-  const representative = price.price.amount;
-  const lowAmount = product.range?.minAmount ?? representative;
-  const highAmount = product.range?.maxAmount ?? representative;
-  return {
-    slug: product.slug,
-    name: product.name,
-    group,
-    price: {
-      amount: representative,
-      amountFormatted: price.price.amountFormatted,
-      currency: price.price.currency,
-      unit: price.price.unit,
-      channelLabel: price.channelLabel,
-      market: locationName(product),
-      date,
-      dateLabel: date ? formatDateOnly(date) : "Date not stated",
-      source: price.source.name,
-      lowAmount,
-      highAmount,
-      lowFormatted: formatAmount(lowAmount),
-      highFormatted: formatAmount(highAmount),
-      pointCount: product.range?.pointCount ?? 1,
-      marketCount: product.range?.marketCount ?? (price.market ? 1 : 0),
-    },
-  };
-}
-
 export default async function HomePage({
   searchParams,
 }: {
@@ -179,6 +117,17 @@ export default async function HomePage({
       )
     : [];
 
+  const pricedItems = items.filter((item) => item.price !== null);
+  const categories = [...new Set(pricedItems.map((item) => item.group))].length;
+  const SPOTLIGHT_ORDER = ["beans", "maize", "coffee", "petrol", "cocoa", "rice", "flour"];
+  const spotlights = [...pricedItems]
+    .sort((a, b) => {
+      const ai = SPOTLIGHT_ORDER.indexOf(a.slug);
+      const bi = SPOTLIGHT_ORDER.indexOf(b.slug);
+      return (ai === -1 ? 99 : ai) - (bi === -1 ? 99 : bi) || a.name.localeCompare(b.name);
+    })
+    .slice(0, 5);
+
   const renderedAt = new Date();
   const structuredData = buildStructuredData({
     items,
@@ -207,6 +156,39 @@ export default async function HomePage({
             source behind every figure. Prices default to RWF, convert with live exchange rates, and show an estimated
             range wherever markets differ.
           </p>
+          {loaded.ok && items.length > 0 ? (
+            <dl className="hero-stats" aria-label="Coverage at a glance">
+              <div>
+                <dt>Priced commodities</dt>
+                <dd>{pricedItems.length}</dd>
+              </div>
+              <div>
+                <dt>Categories</dt>
+                <dd>{categories}</dd>
+              </div>
+              <div>
+                <dt>Latest observation</dt>
+                <dd>{latestDate ? formatDateOnly(latestDate) : "—"}</dd>
+              </div>
+              <div>
+                <dt>Approved sources</dt>
+                <dd>{sources.length}</dd>
+              </div>
+            </dl>
+          ) : null}
+          {spotlights.length > 0 ? (
+            <nav className="hero-links" aria-label="Commodity analysis">
+              <span className="hero-links-label">Explore analysis</span>
+              <div className="hero-links-row">
+                {spotlights.map((item) => (
+                  <a key={item.slug} className="hero-link" href={`/commodities/${item.slug}`}>
+                    {item.name}
+                    <span aria-hidden="true">→</span>
+                  </a>
+                ))}
+              </div>
+            </nav>
+          ) : null}
         </div>
       </section>
 

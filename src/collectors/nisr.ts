@@ -208,14 +208,14 @@ export const nisrAdapter: ProviderAdapter = {
           (source_id, document_url, document_title, document_date, content_hash, storage_path, extraction, review_status, discovered_at)
         VALUES (
           ${sourceId}::uuid, ${link.url}, ${title}, ${observationDate}::date, ${contentHash}, ${storagePath},
-          ${JSON.stringify({
+          ${sql.json({
             kind: "nisr_cpi_publication",
             totalPages,
             extractionError,
             observationDate,
             candidates,
             textExcerpt: excerpt,
-          })}::jsonb,
+          } as Parameters<typeof sql.json>[0])},
           'pending', now()
         )
         ON CONFLICT (source_id, content_hash) DO NOTHING

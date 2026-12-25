@@ -1,6 +1,7 @@
 "use client";
 
 import { usePathname } from "next/navigation";
+import { AdScripts, NativeBanner } from "./Adsterra";
 import { SiteFooter } from "./SiteFooter";
 import { SiteHeader } from "./SiteHeader";
 
@@ -23,7 +24,9 @@ export function SiteChrome({ children }: { children: React.ReactNode }) {
       </a>
       <SiteHeader />
       <main id="main">{children}</main>
+      <NativeBanner />
       <SiteFooter />
+      <AdScripts />
     </div>
   );
 }

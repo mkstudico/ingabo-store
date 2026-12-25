@@ -353,7 +353,7 @@ export async function writeAuditLog(
     await sql`
       INSERT INTO admin_audit_log (admin_user_id, admin_email, action, target_type, target_id, details)
       VALUES (${ctx.user.id}::uuid, ${ctx.user.email}, ${entry.action}, ${entry.targetType},
-              ${entry.targetId ?? null}::uuid, ${JSON.stringify(entry.details ?? {})}::jsonb)
+              ${entry.targetId ?? null}::uuid, ${sql.json((entry.details ?? {}) as Parameters<typeof sql.json>[0])})
     `;
   } catch (error) {
     console.error("Failed to write audit log:", error instanceof Error ? error.message : error);

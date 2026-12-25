@@ -13,6 +13,7 @@ import {
 } from "@/lib/freshness";
 import { formatAmount } from "@/lib/format";
 import { computeChange, type PriceChange } from "@/lib/change";
+import { computeCommodityAnalytics, type CommodityAnalytics } from "@/lib/commodity-analytics";
 import type {
   ApiBenchmarksQuery,
   ApiLatestQuery,
@@ -1370,5 +1371,163 @@ export async function listHomeBoard(): Promise<HomeBoardProduct[]> {
     price: byProduct.get(p.id) ?? null,
     range: ranges.get(p.id) ?? null,
   }));
+}
+
+export type CommodityLink = { slug: string; name: string; category: string };
+
+/** Lightweight catalogue links for related-commodity navigation. */
+export async function listCommodityLinks(excludeSlug?: string): Promise<CommodityLink[]> {
+  const sql = getSql();
+  const rows = await sql<CommodityLink[]>`
+    SELECT slug, name, category
+    FROM products
+    WHERE active = TRUE AND category IN ('Agriculture', 'Food', 'Fuel', 'Energy')
+    ORDER BY CASE category WHEN 'Food' THEN 1 WHEN 'Fuel' THEN 2 WHEN 'Agriculture' THEN 3
+      WHEN 'Energy' THEN 4 ELSE 5 END, name
+  `;
+  return rows.filter((row) => row.slug !== excludeSlug);
+}
+
+export type CommodityDetail = {
+  slug: string;
+  name: string;
+  category: string;
+  description: string | null;
+  defaultUnit: string;
+  home: HomeBoardProduct | null;
+  /** Currency/unit/channel of the representative observations; analytics use only these. */
+  basis: {
+    currency: string;
+    unit: string;
+    kind: string;
+    kindLabel: string;
+    channel: string;
+    channelLabel: string;
+  } | null;
+  analytics: CommodityAnalytics;
+  /** Distinct districts covered by the latest per-market quotes, when known. */
+  districts: string[];
+  marketsTotal: number;
+};
+
+type CommodityHistoryRow = {
+  observation_date: string;
+  market_id: string | null;
+  market_name: string | null;
+  price: string;
+  source_name: string;
+  market_district: string | null;
+};
+
+/**
+ * Loads everything a single commodity page needs from approved observations
+ * only: the representative board entry/range, and the observation history
+ * restricted to the representative kind/channel/unit/currency so analytics
+ * never mix units or currencies. One observation per market and date is used
+ * (lowest exact price when a market reported several items on the same day).
+ */
+export async function getCommodityDetail(slug: string): Promise<CommodityDetail | null> {
+  const cleanSlug = slug.trim().toLowerCase();
+  if (!/^[a-z0-9][a-z0-9-]{0,79}$/.test(cleanSlug)) return null;
+  const sql = getSql();
+
+  const products = await sql<
+    { id: string; slug: string; name: string; category: string; description: string | null; default_unit: string }[]
+  >`
+    SELECT id, slug, name, category, description, default_unit
+    FROM products
+    WHERE active = TRUE AND slug = ${cleanSlug}
+      AND category IN ('Agriculture', 'Food', 'Fuel', 'Energy')
+    LIMIT 1
+  `;
+  const product = products[0];
+  if (!product) return null;
+
+  const board = await listHomeBoard();
+  const home = board.find((entry) => entry.slug === cleanSlug) ?? null;
+  const rep = home?.price ?? null;
+
+  if (!rep) {
+    return {
+      slug: product.slug,
+      name: product.name,
+      category: product.category,
+      description: product.description,
+      defaultUnit: product.default_unit,
+      home,
+      basis: null,
+      analytics: computeCommodityAnalytics([]),
+      districts: [],
+      marketsTotal: 0,
+    };
+  }
+
+  const rows = await sql<CommodityHistoryRow[]>`
+    WITH ranked AS (
+      SELECT
+        po.observation_date::text AS observation_date,
+        po.market_id,
+        m.name AS market_name,
+        m.district AS market_district,
+        po.price::text AS price,
+        ds.name AS source_name,
+        row_number() OVER (
+          PARTITION BY po.observation_date, COALESCE(po.market_id::text, 'benchmark')
+          ORDER BY po.price ASC, po.retrieved_at DESC NULLS LAST
+        ) AS rn
+      FROM price_observations po
+      JOIN data_sources ds ON ds.id = po.source_id
+      LEFT JOIN markets m ON m.id = po.market_id
+      WHERE po.review_status = 'approved'
+        AND po.product_id = ${product.id}::uuid
+        AND po.kind = ${rep.kind}::observation_kind
+        AND po.channel = ${rep.channel}::price_channel
+        AND po.unit = ${rep.price.unit}
+        AND po.currency = ${rep.price.currency}
+        AND po.observation_date IS NOT NULL
+    )
+    SELECT observation_date, market_id, market_name, market_district, price, source_name
+    FROM ranked
+    WHERE rn = 1
+    ORDER BY observation_date ASC, price ASC
+  `;
+
+  const analytics = computeCommodityAnalytics(
+    rows.map((row) => ({
+      date: row.observation_date,
+      marketId: row.market_id,
+      marketName: row.market_name,
+      price: row.price,
+      sourceName: row.source_name,
+    })),
+  );
+  const districts = [
+    ...new Set(
+      rows
+        .filter((row) => row.market_id !== null && row.market_district)
+        .map((row) => row.market_district as string),
+    ),
+  ].sort((a, b) => a.localeCompare(b));
+  const marketsTotal = new Set(rows.filter((row) => row.market_id !== null).map((row) => row.market_id as string)).size;
+
+  return {
+    slug: product.slug,
+    name: product.name,
+    category: product.category,
+    description: product.description,
+    defaultUnit: product.default_unit,
+    home,
+    basis: {
+      currency: rep.price.currency,
+      unit: rep.price.unit,
+      kind: rep.kind,
+      kindLabel: rep.kindLabel,
+      channel: rep.channel,
+      channelLabel: rep.channelLabel,
+    },
+    analytics,
+    districts,
+    marketsTotal,
+  };
 }
 

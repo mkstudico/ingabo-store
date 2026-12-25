@@ -1,8 +1,10 @@
+import { CurrencyBadge } from "./CurrencyBadge";
+
 export function SiteHeader() {
   return (
     <header className="site-header">
       <div className="home-wrap header-inner">
-        <a className="brand" href="#top" aria-label="Ingabo Store — back to top">
+        <a className="brand" href="/" aria-label="Ingabo Store — home">
           <span className="brand-mark" aria-hidden="true">
             I
           </span>
@@ -11,10 +13,11 @@ export function SiteHeader() {
             <span className="brand-sub">Rwanda market prices</span>
           </span>
         </a>
-        <nav className="header-nav" aria-label="On this page">
-          <a href="#prices">Prices</a>
-          <a href="#categories">Categories</a>
-          <a href="#about">Sources</a>
+        <nav className="header-nav" aria-label="Primary">
+          <a href="/#prices">Prices</a>
+          <a href="/#categories">Categories</a>
+          <a href="/#about">Sources</a>
+          <CurrencyBadge />
         </nav>
       </div>
     </header>

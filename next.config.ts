@@ -12,7 +12,7 @@ const securityHeaders = [
 const nextConfig: NextConfig = {
   reactStrictMode: true,
   poweredByHeader: false,
-  serverExternalPackages: ["postgres", "unpdf", "xlsx"],
+  serverExternalPackages: ["postgres", "unpdf", "xlsx", "pdf-to-img", "tesseract.js", "@napi-rs/canvas"],
   async redirects() {
     // The public site is now a single page. Old public routes send visitors to
     // the relevant anchor; the admin panel and /api/v1/* are untouched.

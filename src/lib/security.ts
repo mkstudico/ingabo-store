@@ -70,17 +70,35 @@ export function createNonce(): string {
  * Strict CSP for HTML pages: scripts require a per-request nonce and
  * 'strict-dynamic'; inline style attributes are allowed because components use
  * React style props for layout, while network/frame/object sources are locked
- * to self. No external scripts, fonts or analytics are permitted.
+ * to self. Public pages (`ads: true`) additionally allowlist only the Adsterra
+ * hosts for creatives/frames; admin pages (`ads: false`) keep the strict
+ * self-only policy.
  */
-export function buildPageCsp(nonce: string, opts: { isDev: boolean }): string {
+export function buildPageCsp(nonce: string, opts: { isDev: boolean; ads?: boolean }): string {
+  const adHosts = (process.env.ADS_CSP_HOSTS ?? "")
+    .split(/\s+/)
+    .map((host) => host.trim())
+    .filter((host) => /^https:\/\/[a-z0-9*.-]+$/i.test(host));
+  const defaultAdHosts = [
+    "https://bauval.org",
+    "https://*.bauval.org",
+    "https://abscloud.org",
+    "https://*.abscloud.org",
+    "https://cloudvideosa.com",
+    "https://*.cloudvideosa.com",
+  ];
+  const allowHosts = adHosts.length > 0 ? adHosts : defaultAdHosts;
+  const adList = opts.ads ? ` ${allowHosts.join(" ")}` : "";
+
   const directives = [
     "default-src 'self'",
-    `script-src 'self' 'nonce-${nonce}' 'strict-dynamic'${opts.isDev ? " 'unsafe-eval'" : ""}`,
+    `script-src 'self' 'nonce-${nonce}' 'strict-dynamic'${opts.isDev ? " 'unsafe-eval'" : ""}${adList}`,
     "style-src 'self' 'unsafe-inline'",
-    "img-src 'self' data:",
+    opts.ads ? `img-src 'self' data: blob:${adList}` : "img-src 'self' data:",
     "font-src 'self' data:",
-    "connect-src 'self'",
-    "manifest-src 'self'",
+    opts.ads ? `connect-src 'self'${adList}` : "connect-src 'self'",
+    opts.ads ? `media-src 'self' blob:${adList}` : "media-src 'self'",
+    opts.ads ? `frame-src 'self'${adList}` : "frame-src 'self'",
     "object-src 'none'",
     "base-uri 'self'",
     "form-action 'self'",

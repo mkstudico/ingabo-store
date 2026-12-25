@@ -81,7 +81,7 @@ async function finishRun(
       records_updated = ${s?.updated ?? 0},
       records_rejected = ${s?.rejected ?? 0},
       error_message = ${args.error ?? null},
-      metadata = ${JSON.stringify(args.metadata)}::jsonb
+      metadata = ${sql.json(args.metadata as Parameters<typeof sql.json>[0])}
     WHERE id = ${runId}::uuid
   `;
 }
@@ -175,7 +175,7 @@ export async function runCollector(
   try {
     const inserted = await sql<{ id: string }[]>`
       INSERT INTO sync_runs (source_id, status, metadata)
-      VALUES (${source.id}::uuid, 'running', ${JSON.stringify({ mode, runDate, trigger: process.env.GITHUB_ACTIONS ? "github-actions" : "manual" })}::jsonb)
+      VALUES (${source.id}::uuid, 'running', ${sql.json({ mode, runDate, trigger: process.env.GITHUB_ACTIONS ? "github-actions" : "manual" } as Parameters<typeof sql.json>[0])})
       RETURNING id
     `;
     runRow = inserted[0];

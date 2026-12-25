@@ -112,7 +112,7 @@ export function buildStructuredData(input: StructuredDataInput): Record<string, 
       "@type": "ListItem",
       position: index + 1,
       name: item.name,
-      url: `${base}/#product-${item.slug}`,
+      url: `${base}/commodities/${item.slug}`,
       description: [
         range ?? "No approved price is currently available.",
         description ?? null,
@@ -237,6 +237,181 @@ export function buildStructuredData(input: StructuredDataInput): Record<string, 
       numberOfItems: listItems.length,
       itemListOrder: "https://schema.org/ItemListUnordered",
       itemListElement: listItems,
+    },
+  ];
+
+  return {
+    "@context": "https://schema.org",
+    "@graph": graph,
+  };
+}
+
+export type CommodityStructuredDataInput = {
+  slug: string;
+  name: string;
+  category: string;
+  description: string | null;
+  unit: string;
+  currency: string;
+  basisLabel: string | null;
+  marketsCount: number;
+  observationsCount: number;
+  periods: number;
+  earliestDate: string | null;
+  latestDate: string | null;
+  latest: {
+    low: string;
+    high: string;
+    median: string;
+    mean: string;
+    count: number;
+  } | null;
+  changePercent: number | null;
+  changeDirection: "up" | "down" | "flat" | null;
+  sourceNames: string[];
+  updatedAt?: string;
+};
+
+/**
+ * JSON-LD graph for a single-commodity page: Product/AggregateOffer (approved
+ * latest range in its source currency), Dataset with the per-product API
+ * distributions, WebPage and BreadcrumbList. Only real approved values are
+ * emitted; unpriced commodities omit the offer.
+ */
+export function buildCommodityStructuredData(input: CommodityStructuredDataInput): Record<string, unknown> {
+  const base = siteUrl();
+  const pageUrl = `${base}/commodities/${input.slug}`;
+  const productId = `${pageUrl}#product`;
+  const datasetId = `${pageUrl}#dataset`;
+  const webpageId = `${pageUrl}#webpage`;
+  const organizationId = `${base}/#organization`;
+  const websiteId = `${base}/#website`;
+  const updatedAt = input.updatedAt ?? new Date().toISOString();
+  const rangeText = input.latest
+    ? input.latest.low === input.latest.high
+      ? `${input.latest.low} ${input.currency}`
+      : `${input.latest.low}–${input.latest.high} ${input.currency}`
+    : null;
+
+  const description = [
+    input.latest
+      ? `Latest approved ${input.name} price range: ${rangeText} per ${input.unit}${input.latest.count > 1 ? ` across ${input.latest.count} markets` : ""}.`
+      : `No approved ${input.name} price is currently published.`,
+    input.description,
+    input.latestDate ? `Latest observation: ${input.latestDate}.` : null,
+    "Only human-approved observations are included.",
+  ]
+    .filter(Boolean)
+    .join(" ");
+
+  const additionalProperty: Array<Record<string, unknown>> = [
+    { "@type": "PropertyValue", name: "Unit of measure", value: input.unit },
+    { "@type": "PropertyValue", name: "Observation basis", value: input.basisLabel ?? "Approved market observations" },
+    { "@type": "PropertyValue", name: "Approved observations", value: input.observationsCount },
+    { "@type": "PropertyValue", name: "Periods covered", value: input.periods },
+  ];
+  if (input.latest) {
+    additionalProperty.push(
+      { "@type": "PropertyValue", name: "Median", value: input.latest.median, unitCode: input.currency },
+      { "@type": "PropertyValue", name: "Mean", value: input.latest.mean, unitCode: input.currency },
+      { "@type": "PropertyValue", name: "Markets in latest snapshot", value: input.latest.count },
+    );
+  }
+  if (input.changePercent !== null && Number.isFinite(input.changePercent)) {
+    additionalProperty.push({
+      "@type": "PropertyValue",
+      name: "Change over observed period",
+      value: Number(input.changePercent.toFixed(2)),
+      unitText: "%",
+    });
+  }
+
+  const graph: Array<Record<string, unknown>> = [
+    {
+      "@type": "WebPage",
+      "@id": webpageId,
+      url: pageUrl,
+      name: `${input.name} Price in Rwanda — ${input.unit} Market Analysis`,
+      description,
+      isPartOf: { "@id": websiteId },
+      about: { "@id": productId },
+      mentions: { "@id": datasetId },
+      inLanguage: "en",
+      dateModified: updatedAt,
+      breadcrumb: { "@id": `${pageUrl}#breadcrumb` },
+      publisher: { "@id": organizationId },
+    },
+    {
+      "@type": "BreadcrumbList",
+      "@id": `${pageUrl}#breadcrumb`,
+      itemListElement: [
+        { "@type": "ListItem", position: 1, name: SITE_NAME, item: `${base}/` },
+        { "@type": "ListItem", position: 2, name: "Commodity prices", item: `${base}/#prices` },
+        { "@type": "ListItem", position: 3, name: input.name, item: pageUrl },
+      ],
+    },
+    {
+      "@type": "Product",
+      "@id": productId,
+      name: input.name,
+      description,
+      url: pageUrl,
+      category: input.category,
+      brand: { "@id": organizationId },
+      additionalProperty,
+      ...(input.latest
+        ? {
+            offers: {
+              "@type": "AggregateOffer",
+              priceCurrency: input.currency,
+              lowPrice: input.latest.low,
+              highPrice: input.latest.high,
+              offerCount: input.latest.count,
+              availability: "https://schema.org/InStock",
+              url: pageUrl,
+              seller: { "@id": organizationId },
+            },
+          }
+        : {}),
+    },
+    {
+      "@type": "Dataset",
+      "@id": datasetId,
+      name: `${input.name} approved market price observations (Rwanda)`,
+      description,
+      url: pageUrl,
+      isAccessibleForFree: true,
+      creator: { "@id": organizationId },
+      publisher: { "@id": organizationId },
+      spatialCoverage: { "@type": "Country", name: "Rwanda" },
+      ...(input.earliestDate && input.latestDate
+        ? { temporalCoverage: `${input.earliestDate}/${input.latestDate}` }
+        : input.latestDate
+          ? { temporalCoverage: input.latestDate }
+          : {}),
+      variableMeasured: [`${input.name} price per ${input.unit}`, "Observation date", "Market", "Source"],
+      keywords: [input.name, "Rwanda price", "market prices", input.unit, input.category],
+      ...(input.sourceNames.length > 0 ? { citation: input.sourceNames } : {}),
+      distribution: [
+        {
+          "@type": "DataDownload",
+          name: `${input.name} approved observations API`,
+          encodingFormat: "application/json",
+          contentUrl: `${base}/api/v1/prices?product=${encodeURIComponent(input.slug)}&limit=100`,
+        },
+        {
+          "@type": "DataDownload",
+          name: `${input.name} latest approved prices API`,
+          encodingFormat: "application/json",
+          contentUrl: `${base}/api/v1/prices/latest?product=${encodeURIComponent(input.slug)}`,
+        },
+        {
+          "@type": "DataDownload",
+          name: "Live exchange rates API (RWF base)",
+          encodingFormat: "application/json",
+          contentUrl: `${base}/api/v1/fx`,
+        },
+      ],
     },
   ];
 

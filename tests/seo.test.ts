@@ -4,6 +4,7 @@ import type { BoardItem } from "@/lib/price-board";
 import {
   SITE_DESCRIPTION,
   SITE_TITLE,
+  buildCommodityStructuredData,
   buildStructuredData,
   serializeJsonLd,
   siteUrl,
@@ -95,6 +96,68 @@ describe("structured data", () => {
     expect(json).toContain("/api/v1/prices");
     expect(json).toContain("WFP / HDX HAPI");
     expect(json).toContain("2026-11-01");
+  });
+
+  it("links ItemList entries to canonical commodity pages", () => {
+    const entries = graph[4].itemListElement as Array<Record<string, unknown>>;
+    expect(entries[0].url).toBe(`${siteUrl()}/commodities/beans`);
+  });
+
+  it("builds commodity JSON-LD with approved offers, dataset and breadcrumbs", () => {
+    const data = buildCommodityStructuredData({
+      slug: "beans",
+      name: "Beans",
+      category: "Food",
+      description: "Beans market observations.",
+      unit: "kg",
+      currency: "RWF",
+      basisLabel: "Market observation · Retail",
+      marketsCount: 26,
+      observationsCount: 26,
+      periods: 2,
+      earliestDate: "2026-07-15",
+      latestDate: "2026-08-15",
+      latest: { low: "700", high: "1200", median: "900", mean: "925", count: 17 },
+      changePercent: 12.345,
+      changeDirection: "up",
+      sourceNames: ["WFP / HDX HAPI"],
+      updatedAt: "2026-08-15T00:00:00.000Z",
+    });
+    const nodes = data["@graph"] as Array<Record<string, unknown>>;
+    expect(nodes.map((node) => node["@type"])).toEqual(["WebPage", "BreadcrumbList", "Product", "Dataset"]);
+    const product = nodes[2];
+    const offer = product.offers as Record<string, unknown>;
+    expect(offer.priceCurrency).toBe("RWF");
+    expect(offer.lowPrice).toBe("700");
+    expect(offer.highPrice).toBe("1200");
+    expect(offer.offerCount).toBe(17);
+    expect(JSON.stringify(product)).toContain("Change over observed period");
+    expect(JSON.stringify(nodes[3])).toContain("/api/v1/prices?product=beans");
+    expect(nodes[0].url).toBe(`${siteUrl()}/commodities/beans`);
+  });
+
+  it("omits offers from commodity JSON-LD when no approved price exists", () => {
+    const data = buildCommodityStructuredData({
+      slug: "petrol",
+      name: "Petrol",
+      category: "Fuel",
+      description: null,
+      unit: "litre",
+      currency: "RWF",
+      basisLabel: null,
+      marketsCount: 0,
+      observationsCount: 0,
+      periods: 0,
+      earliestDate: null,
+      latestDate: null,
+      latest: null,
+      changePercent: null,
+      changeDirection: null,
+      sourceNames: [],
+    });
+    const product = (data["@graph"] as Array<Record<string, unknown>>)[2];
+    expect(product.offers).toBeUndefined();
+    expect(String(product.description)).toContain("No approved Petrol price");
   });
 
   it("serialises safely for embedding in a script tag", () => {

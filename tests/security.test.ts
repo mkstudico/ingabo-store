@@ -59,6 +59,27 @@ describe("security helpers", () => {
     expect(API_CSP).toContain("default-src 'none'");
   });
 
+  it("allows Adsterra hosts only on public ad-enabled pages, never admin", () => {
+    const nonce = createNonce();
+    const strict = buildPageCsp(nonce, { isDev: false });
+    expect(strict).not.toContain("bauval.org");
+    expect(strict).not.toContain("abscloud.org");
+    expect(strict).toContain("frame-src 'self'");
+    expect(strict).toContain("connect-src 'self'");
+    expect(strict).toContain("object-src 'none'");
+
+    const withAds = buildPageCsp(nonce, { isDev: false, ads: true });
+    const scriptSrc = withAds.split(";").map((d) => d.trim()).find((d) => d.startsWith("script-src")) ?? "";
+    expect(scriptSrc).toContain("'strict-dynamic'");
+    expect(scriptSrc).not.toContain("'unsafe-inline'");
+    expect(scriptSrc).toContain("https://bauval.org");
+    expect(scriptSrc).toContain("https://abscloud.org");
+    expect(withAds).toContain("frame-src 'self' https://bauval.org");
+    expect(withAds).toContain("connect-src 'self' https://bauval.org");
+    expect(withAds).toContain("frame-ancestors 'none'");
+    expect(withAds).toContain("object-src 'none'");
+  });
+
   it("sets HSTS only in production and no-store on admin routes", () => {
     const prod = commonSecurityHeaders({ isProduction: true, isAdmin: true });
     expect(prod["Strict-Transport-Security"]).toContain("max-age=");

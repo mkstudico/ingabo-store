@@ -221,8 +221,8 @@ async function storeQuarantine(
     VALUES (
       ${args.sourceId}::uuid,
       ${args.externalId},
-      ${safeJson(args.rawPayload)}::jsonb,
-      ${safeJson({ payloadHash: args.payloadHash, errors: args.errors })}::jsonb,
+      ${tx.json(args.rawPayload as Parameters<typeof tx.json>[0])},
+      ${tx.json({ payloadHash: args.payloadHash, errors: args.errors } as Parameters<typeof tx.json>[0])},
       'open'
     )
   `;
@@ -283,7 +283,7 @@ export async function ingestProviderRecords(
       // 1. Archive raw provider payload.
       const rawRows = await tx<{ id: string }[]>`
         INSERT INTO source_records (source_id, external_id, record_type, payload, payload_hash, fetched_at)
-        VALUES (${source.id}::uuid, ${externalId}, ${record.kind}, ${rawJson}::jsonb, ${payloadHash}, now())
+        VALUES (${source.id}::uuid, ${externalId}, ${record.kind}, ${tx.json(rawPayload as Parameters<typeof tx.json>[0])}, ${payloadHash}, now())
         ON CONFLICT (source_id, external_id, record_type)
         DO UPDATE SET payload = EXCLUDED.payload, payload_hash = EXCLUDED.payload_hash, fetched_at = now()
         RETURNING id
@@ -340,7 +340,7 @@ export async function ingestProviderRecords(
         flagMessages: validation.flags.map((f) => f.message),
         payloadHash,
       };
-      const qualityJson = safeJson(dataQuality);
+      const qualityJsonb = tx.json(dataQuality as Parameters<typeof tx.json>[0]);
 
       // 4. Existing observation / idempotency / versioning.
       const existingRows = await tx<{ id: string; review_status: string; data_quality: { payloadHash?: string } | null }[]>`
@@ -384,7 +384,7 @@ export async function ingestProviderRecords(
             retrieved_at = now(),
             source_name = ${source.name},
             source_url = ${n.sourceUrl ?? source.base_url},
-            data_quality = ${qualityJson}::jsonb,
+            data_quality = ${qualityJsonb},
             review_status = ${effectiveStatus}::review_status,
             approved_by = CASE WHEN ${effectiveStatus} = 'approved' THEN approved_by ELSE NULL END,
             approved_at = CASE WHEN ${effectiveStatus} = 'approved' THEN approved_at ELSE NULL END,
@@ -421,7 +421,7 @@ export async function ingestProviderRecords(
           ${n.observationDate}::date, ${n.publishedAt}::timestamptz,
           ${n.effectiveFrom}::timestamptz, ${n.effectiveTo}::timestamptz,
           ${source.name}, ${n.sourceUrl ?? source.base_url},
-          ${qualityJson}::jsonb, ${validation.reviewStatus}::review_status
+          ${qualityJsonb}, ${validation.reviewStatus}::review_status
         )
         RETURNING id
       `;

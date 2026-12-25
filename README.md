@@ -6,13 +6,16 @@ Every published figure keeps its **original price, currency, unit, market/scope,
 
 ## Public site
 
-The public site is a single page (`/`) — header, hero, product search, category filters (All / Food / Agriculture / Fuel), market price list, update/source note and footer — while `/admin` keeps its own panel layout.
+The public site is a single canonical board page (`/`) plus a server-rendered analysis page for every commodity (`/commodities/[slug]`) — header, hero, product search, category filters (All / Food / Agriculture / Fuel), market price list, update/source note and footer — while `/admin` keeps its own panel layout.
 
+- **Commodity analysis pages:** every board row, hero "Explore analysis" link, related-commodity card, sitemap entry and JSON-LD item links to `/commodities/[slug]`. Each page is computed only from approved observations on the commodity's representative basis (kind, channel, unit, currency): latest snapshot range, market median/mean/spread, standard deviation, period-over-period change, volatility, an SVG price-history chart with keyboard-accessible period pills, a per-market quote table and source list. Insufficient data is shown as "not enough approved observations" rather than estimated or blended; unpriced commodities (e.g. pending fuel tariffs) render an honest empty state.
 - **Multi-search:** results filter instantly as you type (case-insensitive, multi-word), and Enter (or a suggestion click) adds the term as a removable chip so up to 8 searches combine (OR across chips, AND within a term). Search, category and sort state is mirrored in the URL (`?q=Beans,Rice&category=food&sort=name`) so views are shareable.
 - **Price estimates:** each product shows its representative approved price and, when the latest observations differ across markets/series, an estimated range such as `700 – 1,200 RWF`.
 - **Currency changer:** RWF is the default. Other currencies (USD, EUR, GBP, KES, UGX, TZS, ZAR, CNY, JPY, INR, AED, CAD, AUD, CHF) convert with live rates fetched server-side from public providers (ExchangeRate-API open endpoint, with a currency-api fallback). The browser only calls the same-origin `/api/v1/fx`; no provider keys or browser-side provider calls exist.
 - **Live FX analytics:** `/api/v1/fx` reports the RWF rate, provider timestamp, data source state (`live` / `snapshot` / `unavailable`) and percentage change versus the previous stored live snapshot (`fx_rate_snapshots`, migration `0004`). A short server cache (10 minutes) protects upstreams; the UI refreshes periodically and via "Refresh rates", falling back honestly to the last saved live snapshot or original-currency prices if rates cannot be fetched.
-- **SEO:** keyword-rich metadata with `metadataBase`/canonical URL, Open Graph + Twitter cards with a generated 1200×630 image, JSON-LD graph (WebSite with SearchAction, Organization, WebPage, Dataset with API distributions, ItemList of product price ranges), dynamic `sitemap.xml`, `robots.txt` with AI-crawler rules, `manifest.webmanifest`, SVG icon and a branded 404 page.
+- **SEO & AI discovery:** keyword-rich metadata with `metadataBase`/canonical URL; Open Graph + Twitter cards with generated 1200×630 images for `/` and each `/commodities/[slug]`; home JSON-LD graph (WebSite with SearchAction, Organization, WebPage, Dataset with API distributions, ItemList of product price ranges linking to commodity pages); per-commodity JSON-LD (WebPage, BreadcrumbList, Product with AggregateOffer only when priced, Dataset); dynamic `sitemap.xml` including every commodity page; `robots.txt` and `/llms.txt` describing public pages, API endpoints and data rules to AI crawlers; SVG icon and a branded 404 page. There is no PWA manifest or service worker.
+- **Advertising:** Adsterra Social Bar and Popunder load lazily after the public page is idle, and one responsive Native Banner slot sits below page content above the footer (loaded via `IntersectionObserver`). Ads never render on `/admin`; the CSP allowlists Adsterra hosts only on public responses. Set `NEXT_PUBLIC_ADS_ENABLED=false` to turn ads off, or `ADS_CSP_HOSTS` for extra hosts.
+- **Developer credit:** the footer includes a "Developed by MKB-NEL" button linking to https://github.com/MKB-NEL.
 - Old public routes (`/prices`, `/commodities`, `/food`, `/fuel`, `/benchmarks`, `/analytics`, `/about`, `/sources`) issue permanent 308 redirects to the relevant anchor on `/`.
 
 ## Stack
@@ -38,6 +41,8 @@ Required variables (see `.env.example` for the full list):
 - `ADMIN_SESSION_SECRET`, `ADMIN_MFA_KEY` — independent long random secrets (`openssl rand -hex 32`). Rotating the session secret signs out all administrators; rotating the MFA key makes existing TOTP enrolments unreadable, so re-enrol after changing it.
 - `SUPABASE_URL`, `SUPABASE_ANON_KEY` — optional, used to verify Supabase-auth admin passwords. `NEXT_PUBLIC_SUPABASE_URL` / `NEXT_PUBLIC_SUPABASE_ANON_KEY` are accepted as fallbacks. Never add the service-role key.
 - `NEXT_PUBLIC_SITE_URL` — canonical origin (`https://your-domain`), used for metadata, `robots.txt` and `sitemap.xml`.
+- `NEXT_PUBLIC_ADS_ENABLED` / `ADS_CSP_HOSTS` — optional ad controls (ads are enabled unless set to `false`; `ADS_CSP_HOSTS` adds comma-separated CSP hosts to the built-in Adsterra allowlist).
+- `RURA_OCR_ENABLED` / `RURA_OCR_CACHE_DIR` — scanned RURA PDF OCR toggle and optional persistent Tesseract language-data directory (defaults to the OS temp directory).
 - `ALLOWED_ORIGINS` — optional comma-separated extra origins allowed to call the public API / post admin forms (never `*`).
 - Provider credentials as available (`TANGABID_API_KEY`, `HAPI_APP_IDENTIFIER`, `FAOSTAT_*`, etc.).
 
@@ -69,7 +74,7 @@ npm run collect -- --all          # all providers (e-Soko skips until authorised
 
 - Raw provider payloads are archived; ingestion is idempotent on `(source, external_id)`.
 - Automatic validation rejects impossible values and flags suspicious jumps; flagged records stay `pending` until reviewed.
-- Official RURA tariff documents are stored unchanged; extracted numbers are **candidates only** and require human approval.
+- Official RURA tariff documents are stored unchanged; text-extracted and OCR-extracted numbers (scanned PDFs are rendered and read with Tesseract when `RURA_OCR_ENABLED` is not `false`) are **candidates only**, stored `pending` and requiring human approval in `/admin` before they can appear publicly or in analytics.
 - RURA/NISR documents are archived under `DOCUMENT_STORAGE_DIR` with hash-based file names.
 - e-Soko is disabled until authorised API credentials exist and are explicitly enabled.
 - Daily scheduled collection runs from `.github/workflows/daily-sync.yml` at 22:00 UTC (00:00 Africa/Kigali).
@@ -84,7 +89,7 @@ Only records with `review_status = 'approved'` are visible publicly. Amounts are
 
 ## Security summary
 
-- Next.js proxy firewall (`src/proxy.ts`): per-request nonce CSP with `strict-dynamic`, API CORS allowlist, method restrictions, blocked request bodies on the API, cross-site state-changing form blocking, HSTS/COOP/X-Frame/Permissions headers, `no-store`/`noindex` on admin and API.
+- Next.js proxy firewall (`src/proxy.ts`): per-request nonce CSP with `strict-dynamic`, API CORS allowlist, method restrictions, blocked request bodies on the API, cross-site state-changing form blocking, HSTS/COOP/X-Frame/Permissions headers, `no-store`/`noindex` on admin and API. Public pages relax COOP to `same-origin-allow-popups` for ad formats and allowlist Adsterra hosts; admin and API responses keep strict self-only policies.
 - Admin auth: HMAC-signed httpOnly `SameSite=Strict` session cookie with expiry, server-side RBAC (`super_admin`, `data_admin`, `viewer`), strong-password policy, mandatory TOTP MFA, brute-force limits both in memory and persisted (5 failures → 15 minute lockout).
 - Collector HTTP layer: HTTPS-only, SSRF checks blocking private/loopback/link-local/CGNAT/metadata addresses with DNS verification, same-origin redirect validation, response size and content-type limits.
 - RLS is enabled on all tables; the public role can only read approved data (see `sql/0001_init.sql`).

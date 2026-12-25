@@ -82,7 +82,9 @@ function BoardRow({
     return (
       <li className="plist-row is-unavailable" id={`product-${item.slug}`}>
         <div className="plist-product">
-          <span className="plist-name">{item.name}</span>
+          <a className="plist-name plist-link" href={`/commodities/${item.slug}`}>
+            {item.name}
+          </a>
           <span className="plist-sub">{group}</span>
         </div>
         <div className="plist-price plist-price-empty">
@@ -114,7 +116,9 @@ function BoardRow({
   return (
     <li className="plist-row" id={`product-${item.slug}`}>
       <div className="plist-product">
-        <span className="plist-name">{item.name}</span>
+        <a className="plist-name plist-link" href={`/commodities/${item.slug}`}>
+          {item.name}
+        </a>
         <span className="plist-sub">
           {group} · {price.channelLabel}
         </span>
@@ -457,6 +461,7 @@ export function PriceExplorer({
     setCurrency(code);
     try {
       window.localStorage.setItem(CURRENCY_STORAGE_KEY, code);
+      window.dispatchEvent(new CustomEvent("ingabo:currency", { detail: code }));
     } catch {
       // Ignore storage failures; selection still applies for this visit.
     }
